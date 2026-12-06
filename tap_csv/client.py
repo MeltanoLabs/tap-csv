@@ -18,6 +18,12 @@ SDC_SOURCE_FILE_COLUMN = "_sdc_source_file"
 SDC_SOURCE_LINENO_COLUMN = "_sdc_source_lineno"
 SDC_SOURCE_FILE_MTIME_COLUMN = "_sdc_source_file_mtime"
 
+METADATA_COLUMNS = (
+    SDC_SOURCE_FILE_COLUMN,
+    SDC_SOURCE_FILE_MTIME_COLUMN,
+    SDC_SOURCE_LINENO_COLUMN,
+)
+
 
 class CSVStream(Stream):
     """Stream class for CSV streams."""
@@ -39,24 +45,27 @@ class CSVStream(Stream):
         stream if partitioning is required for the stream. Most implementations do not
         require partitioning and should ignore the `context` argument.
         """
-        header = self.header
+        expected_columns = sorted(self.header)
+        add_metadata = self.config.get("add_metadata_columns", False)
         for file_path in self.get_file_paths():
+            rows = iter(self.get_rows(file_path))
+            file_header = next(rows, None)
+            if file_header is None:
+                continue
+            if add_metadata:
+                file_header = [*METADATA_COLUMNS, *file_header]
+            if sorted(file_header) != expected_columns:
+                msg = f"CSV file '{file_path}' has different columns from stream '{self.name}'"
+                raise ValueError(msg)
+
             file_last_modified = datetime.fromtimestamp(
                 os.path.getmtime(file_path), timezone.utc
             )
-
-            file_lineno = -1
-
-            for row in self.get_rows(file_path):
-                file_lineno += 1
-
-                if not file_lineno:
-                    continue
-
-                if self.config.get("add_metadata_columns", False):
+            for file_lineno, row in enumerate(rows, start=1):
+                if add_metadata:
                     row = [file_path, file_last_modified, file_lineno, *row]
 
-                yield dict(zip(header, row))
+                yield dict(zip(file_header, row))
 
     def _get_recursive_file_paths(self, file_path: str) -> list:
         file_paths = []
@@ -146,12 +155,7 @@ class CSVStream(Stream):
             break
 
         if self.config.get("add_metadata_columns", False):
-            names = [
-                SDC_SOURCE_FILE_COLUMN,
-                SDC_SOURCE_FILE_MTIME_COLUMN,
-                SDC_SOURCE_LINENO_COLUMN,
-                *names,
-            ]
+            names = [*METADATA_COLUMNS, *names]
         self._header = names
         return names
 

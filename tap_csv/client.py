@@ -131,7 +131,7 @@ class CSVStream(Stream):
             skipinitialspace=self.file_config.get("skipinitialspace", False),
             strict=self.file_config.get("strict", False),
         )
-        with open(file_path, encoding=encoding) as f:
+        with open(file_path, encoding=encoding, newline="") as f:
             yield from csv.reader(f, dialect="tap_dialect")
 
     @property

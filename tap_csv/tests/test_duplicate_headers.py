@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 
 import pytest
 
-from tap_csv.tap import TapCSV
+from tap_csv.tap import CSVStream, TapCSV
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,3 +35,19 @@ def test_discovery_rejects_duplicate_columns(
     }
     with pytest.raises(ValueError, match=rf"customers\.csv.*duplicate.*{duplicate}"):
         TapCSV(config=config, catalog={})
+
+
+def test_sync_rejects_duplicate_columns_in_a_later_file(tmp_path: Path) -> None:
+    """Check each file, including those not used for discovery."""
+    first = tmp_path / "first.csv"
+    second = tmp_path / "second.csv"
+    first.write_text("id,name,email\n1,Ada,ada@example.test\n", encoding="utf-8")
+    second.write_text("id,email,email\n2,one,two\n", encoding="utf-8")
+    config = {"files": [{"entity": "people", "path": str(tmp_path), "keys": ["id"]}]}
+
+    with patch.object(
+        CSVStream, "get_file_paths", return_value=[str(first), str(second)]
+    ):
+        stream = TapCSV(config=config, catalog={}).streams["people"]
+        with pytest.raises(ValueError, match=r"second\.csv.*duplicate.*email"):
+            list(stream.get_records(None))

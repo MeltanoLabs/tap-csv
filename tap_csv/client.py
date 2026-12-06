@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import typing as t
+from collections import Counter
 from datetime import datetime, timezone
 from functools import cached_property
 
@@ -152,6 +153,11 @@ class CSVStream(Stream):
                 SDC_SOURCE_LINENO_COLUMN,
                 *names,
             ]
+        duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
+        if duplicates:
+            msg = f"CSV file '{first_file}' has duplicate columns: {', '.join(duplicates)}"
+            raise ValueError(msg)
+
         self._header = names
         return names
 

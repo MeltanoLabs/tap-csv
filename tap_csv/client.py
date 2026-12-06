@@ -140,10 +140,14 @@ class CSVStream(Stream):
         if self._header is not None:
             return self._header
 
-        first_file = self.get_file_paths()[0]
-        for row in self.get_rows(first_file):
-            names = [str(col) for col in row]
-            break
+        for file_path in self.get_file_paths():
+            row = next(iter(self.get_rows(file_path)), None)
+            if row is not None:
+                names = [str(col) for col in row]
+                break
+        else:
+            msg = f"Stream '{self.name}' has no CSV file with a header"
+            raise ValueError(msg)
 
         if self.config.get("add_metadata_columns", False):
             names = [

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import os
 import typing as t
+from collections import Counter
 from datetime import datetime, timezone
 from functools import cached_property
 
@@ -120,6 +121,32 @@ class CSVStream(Stream):
         return is_valid
 
     def get_rows(self, file_path: str) -> t.Iterable[list[t.Any]]:
+        """Read a CSV file after checking that its header names are unique."""
+        rows = iter(self._read_rows(file_path))
+        header = next(rows, None)
+        if header is not None:
+            self._validate_file_header(file_path, header)
+            yield header
+        yield from rows
+
+    def _validate_file_header(self, file_path: str, header: list[str]) -> None:
+        counts = Counter(header)
+        if self.config.get("add_metadata_columns", False):
+            counts.update(
+                (
+                    SDC_SOURCE_FILE_COLUMN,
+                    SDC_SOURCE_FILE_MTIME_COLUMN,
+                    SDC_SOURCE_LINENO_COLUMN,
+                )
+            )
+        duplicates = sorted(name for name, count in counts.items() if count > 1)
+        if duplicates:
+            msg = (
+                f"CSV file '{file_path}' has duplicate columns: {', '.join(duplicates)}"
+            )
+            raise ValueError(msg)
+
+    def _read_rows(self, file_path: str) -> t.Iterable[list[t.Any]]:
         """Return a generator of the rows in a particular CSV file."""
         encoding = self.file_config.get("encoding", None)
         csv.register_dialect(

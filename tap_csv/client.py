@@ -133,7 +133,29 @@ class CSVStream(Stream):
             strict=self.file_config.get("strict", False),
         )
         with open(file_path, encoding=encoding) as f:
-            yield from csv.reader(f, dialect="tap_dialect")
+            reader = csv.reader(f, dialect="tap_dialect")
+            header = next(reader, None)
+            if header is not None:
+                self._validate_file_header(file_path, header)
+                yield header
+            yield from reader
+
+    def _validate_file_header(self, file_path: str, header: list[str]) -> None:
+        counts = Counter(header)
+        if self.config.get("add_metadata_columns", False):
+            counts.update(
+                (
+                    SDC_SOURCE_FILE_COLUMN,
+                    SDC_SOURCE_FILE_MTIME_COLUMN,
+                    SDC_SOURCE_LINENO_COLUMN,
+                )
+            )
+        duplicates = sorted(name for name, count in counts.items() if count > 1)
+        if duplicates:
+            msg = (
+                f"CSV file '{file_path}' has duplicate columns: {', '.join(duplicates)}"
+            )
+            raise ValueError(msg)
 
     @property
     def header(self) -> list[str]:
@@ -153,11 +175,6 @@ class CSVStream(Stream):
                 SDC_SOURCE_LINENO_COLUMN,
                 *names,
             ]
-        duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
-        if duplicates:
-            msg = f"CSV file '{first_file}' has duplicate columns: {', '.join(duplicates)}"
-            raise ValueError(msg)
-
         self._header = names
         return names
 

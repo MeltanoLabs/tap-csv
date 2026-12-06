@@ -121,24 +121,13 @@ class CSVStream(Stream):
         return is_valid
 
     def get_rows(self, file_path: str) -> t.Iterable[list[t.Any]]:
-        """Return a generator of the rows in a particular CSV file."""
-        encoding = self.file_config.get("encoding", None)
-        csv.register_dialect(
-            "tap_dialect",
-            delimiter=self.file_config.get("delimiter", ","),
-            doublequote=self.file_config.get("doublequote", True),
-            escapechar=self.file_config.get("escapechar", None),
-            quotechar=self.file_config.get("quotechar", '"'),
-            skipinitialspace=self.file_config.get("skipinitialspace", False),
-            strict=self.file_config.get("strict", False),
-        )
-        with open(file_path, encoding=encoding) as f:
-            reader = csv.reader(f, dialect="tap_dialect")
-            header = next(reader, None)
-            if header is not None:
-                self._validate_file_header(file_path, header)
-                yield header
-            yield from reader
+        """Read a CSV file after checking that its header names are unique."""
+        rows = iter(self._read_rows(file_path))
+        header = next(rows, None)
+        if header is not None:
+            self._validate_file_header(file_path, header)
+            yield header
+        yield from rows
 
     def _validate_file_header(self, file_path: str, header: list[str]) -> None:
         counts = Counter(header)
@@ -156,6 +145,21 @@ class CSVStream(Stream):
                 f"CSV file '{file_path}' has duplicate columns: {', '.join(duplicates)}"
             )
             raise ValueError(msg)
+
+    def _read_rows(self, file_path: str) -> t.Iterable[list[t.Any]]:
+        """Return a generator of the rows in a particular CSV file."""
+        encoding = self.file_config.get("encoding", None)
+        csv.register_dialect(
+            "tap_dialect",
+            delimiter=self.file_config.get("delimiter", ","),
+            doublequote=self.file_config.get("doublequote", True),
+            escapechar=self.file_config.get("escapechar", None),
+            quotechar=self.file_config.get("quotechar", '"'),
+            skipinitialspace=self.file_config.get("skipinitialspace", False),
+            strict=self.file_config.get("strict", False),
+        )
+        with open(file_path, encoding=encoding) as f:
+            yield from csv.reader(f, dialect="tap_dialect")
 
     @property
     def header(self) -> list[str]:
